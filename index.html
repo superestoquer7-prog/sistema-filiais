@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Inventário SAP — Login Gmail, PDF, QR Code & Planilhas</title>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://accounts.google.com/gsi/client" async defer onload="if(window.initGoogleTokenClient) initGoogleTokenClient();"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
     if (!window.pdfjsLib) {
@@ -1423,7 +1423,7 @@
           2. Em <strong>APIs e Serviços &gt; Biblioteca</strong>, ative <strong>Google Sheets API</strong> e <strong>Google Drive API</strong>.<br>
           3. Em <strong>Tela de permissão OAuth</strong>, selecione <strong>Externo</strong>, preencha o nome do app e publique (ou adicione os e-mails das filiais).<br>
           4. Em <strong>Credenciais &gt; Criar credenciais &gt; ID do cliente OAuth &gt; Aplicativo da Web</strong>, adicione a URL onde este HTML está hospedado em <strong>Origens JavaScript autorizadas</strong>.<br>
-          5. Cole o <strong>Client ID</strong> acima (ou direto na constante <code>583556751557-50i3goqfrgillie7usg3q5lhc5d1tb4o.apps.googleusercontent.com</code> do arquivo HTML).
+          5. Cole o <strong>Client ID</strong> acima (sem <code>https://</code>).
         </div>
       </details>
 
@@ -1443,11 +1443,10 @@
     }
 
     // =========================================================================
-    // CONFIGURAÇÃO GLOBAL: Cole aqui seu Google OAuth Client ID para que todas
-    // as filiais entrem direto sem precisar digitar nada:
-    // Ex: "123456789012-xxxxxxxxxxxxxxxx.apps.googleusercontent.com"
+    // CONFIGURAÇÃO GLOBAL: Client ID OAuth 2.0 configurado para o GitHub Pages
+    // https://superestoquer7-prog.github.io/sistema-filiais/
     // =========================================================================
-    const DEFAULT_GOOGLE_CLIENT_ID = "";
+    const DEFAULT_GOOGLE_CLIENT_ID = "583556751557-50i3goqfrgillie7usg3q5lhc5d1tb4o.apps.googleusercontent.com";
     const DEFAULT_SHEET_TITLE = "Inventario_SAP_Filial";
     const SHEET_TAB_NAME = "InventarioSAP";
     const SHEET_HEADERS = [
@@ -1505,10 +1504,18 @@
     let qrMatchedItemIndex = -1;
     let highlightedItemKey = "";
 
+    function sanitizeClientId(raw) {
+      return String(raw || "")
+        .trim()
+        .replace(/^https?:\/\//i, "")
+        .replace(/\/+$/, "")
+        .trim();
+    }
+
     function getGoogleClientId() {
       try {
         const params = new URLSearchParams(window.location.search || "");
-        const fromUrl = (params.get("clientId") || params.get("client_id") || "").trim();
+        const fromUrl = sanitizeClientId(params.get("clientId") || params.get("client_id") || "");
         if (fromUrl) {
           localStorage.setItem(LS_CLIENT_ID_KEY, fromUrl);
           return fromUrl;
@@ -1516,11 +1523,17 @@
       } catch (_) {}
 
       try {
-        const saved = (localStorage.getItem(LS_CLIENT_ID_KEY) || "").trim();
-        if (saved) return saved;
+        const rawSaved = localStorage.getItem(LS_CLIENT_ID_KEY) || "";
+        const cleanSaved = sanitizeClientId(rawSaved);
+        if (cleanSaved) {
+          if (cleanSaved !== rawSaved) {
+            localStorage.setItem(LS_CLIENT_ID_KEY, cleanSaved);
+          }
+          return cleanSaved;
+        }
       } catch (_) {}
 
-      return (DEFAULT_GOOGLE_CLIENT_ID || "").trim();
+      return sanitizeClientId(DEFAULT_GOOGLE_CLIENT_ID);
     }
 
     function getTargetSheetTitle() {
@@ -1583,6 +1596,7 @@
       tokenClientInstance = google.accounts.oauth2.initTokenClient({
         client_id: clientId,
         scope: GOOGLE_SCOPES,
+        ux_mode: "popup",
         callback: async (tokenResponse) => {
           const btn = document.getElementById("btnGoogleSignIn");
           if (btn) btn.disabled = false;
@@ -1622,17 +1636,20 @@
       }
 
       if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
-        setLoginStatus("⚠️ Biblioteca de login do Google ainda carregando. Aguarde 2 segundos e tente novamente.", true);
+        setLoginStatus("⏳ Carregando módulo de login do Google... tente tocar novamente em 2 segundos.", true);
         return;
       }
 
       const client = tokenClientInstance || initGoogleTokenClient();
-      if (!client) return;
+      if (!client) {
+        setLoginStatus("⚠️ Não foi possível inicializar o login Google. Recarregue a página.", true);
+        return;
+      }
 
       pendingAuthAction = actionAfterAuth;
       const btn = document.getElementById("btnGoogleSignIn");
       if (btn) btn.disabled = true;
-      setLoginStatus("⏳ Conectando com a conta Gmail da filial...");
+      setLoginStatus("⏳ Abrindo seleção de conta Gmail da filial...");
 
       const reqOpts = {};
       if (silentHintEmail) {
@@ -1642,7 +1659,12 @@
         reqOpts.prompt = "select_account";
       }
 
-      client.requestAccessToken(reqOpts);
+      try {
+        client.requestAccessToken(reqOpts);
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        setLoginStatus(`⚠️ Erro ao abrir janela do Google: ${err.message || err}`, true);
+      }
     }
 
     async function ensureValidAccessToken(interactiveIfNeeded = false) {
@@ -3419,7 +3441,7 @@
     }
 
     function saveConfig() {
-      const clientIdVal = document.getElementById("googleClientIdInput").value.trim();
+      const clientIdVal = sanitizeClientId(document.getElementById("googleClientIdInput").value);
       const titleVal = document.getElementById("sheetFileNameInput").value.trim() || DEFAULT_SHEET_TITLE;
 
       try {
